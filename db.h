@@ -1,0 +1,119 @@
+#ifndef DB_H
+#define DB_H
+
+#include <unordered_map>
+#include <string>
+#include <fstream>
+#include <chrono>
+#include <vector>
+#include <optional>
+#include <utility>
+#include "value.h"
+
+struct GetResult
+{
+    enum Status { OK, NIL, WRONG_TYPE };
+    Status status = NIL;
+    std::string value;
+};
+
+struct RangeResult
+{
+    bool wrong_type = false;
+    std::vector<std::string> values;
+};
+
+struct HashGetAllResult
+{
+    bool wrong_type = false;
+    std::vector<std::pair<std::string, std::string>> entries;
+};
+
+enum class LSetStatus
+{
+    OK,
+    NO_SUCH_KEY,
+    INDEX_OUT_OF_RANGE,
+    WRONG_TYPE
+};
+
+class Db
+{
+private:
+    std::unordered_map<std::string, Value> bucketstore;
+    void cleanupIfExpired(const std::string &key);
+
+    std::string rdb_filename_;
+    std::string aof_filename_;
+    std::ofstream aof_file_;
+
+    std::chrono::steady_clock::time_point last_save_time_;
+    int auto_save_interval_;
+
+    void logToAOF(const std::string &command);
+    void checkAutoSave();
+
+public:
+    Db(const std::string &rdb_file = "dump.json",
+       const std::string &aof_file = "dump.aof",
+       int auto_save_interval = 60);
+
+    ~Db();
+
+    // ============== String Commands ==============
+    void set(const std::string &key, const std::string &value);
+    GetResult get(const std::string &key);
+    long long del(const std::string &key);
+    bool exists(const std::string &key);
+    std::optional<long long> incr(const std::string &key);
+    std::optional<long long> incrby(const std::string &key, long long amount);
+    std::optional<long long> decr(const std::string &key);
+    std::optional<long long> decrby(const std::string &key, long long amount);
+    long long append(const std::string &key, const std::string &value);
+    long long strlen(const std::string &key);
+    std::vector<std::optional<std::string>> mget(const std::vector<std::string> &keys);
+    bool mset(const std::vector<std::string> &keyvals);
+    std::optional<std::string> getrange(const std::string &key, long long start, long long end);
+    long long setrange(const std::string &key, long long offset, const std::string &value);
+
+    // ============== Key Commands ==============
+    bool expire(const std::string &key, long long seconds);
+    long long ttl(const std::string &key);
+    bool persist(const std::string &key);
+    std::string type(const std::string &key);
+
+    // ============== List Commands ==============
+    long long lpush(const std::string &key, const std::vector<std::string> &values);
+    long long rpush(const std::string &key, const std::vector<std::string> &values);
+    GetResult lpop(const std::string &key);
+    GetResult rpop(const std::string &key);
+    long long llen(const std::string &key);
+    RangeResult lrange(const std::string &key, long long start, long long stop);
+    GetResult lindex(const std::string &key, long long index);
+    LSetStatus lset(const std::string &key, long long index, const std::string &value);
+
+    // ============== Set Commands ==============
+    long long sadd(const std::string &key, const std::vector<std::string> &members);
+    long long srem(const std::string &key, const std::string &member);
+    RangeResult smembers(const std::string &key);
+    int sismember(const std::string &key, const std::string &member);
+    long long scard(const std::string &key);
+
+    // ============== Hash Commands ==============
+    int hset(const std::string &key, const std::string &field, const std::string &value);
+    GetResult hget(const std::string &key, const std::string &field);
+    int hdel(const std::string &key, const std::string &field);
+    HashGetAllResult hgetall(const std::string &key);
+    RangeResult hkeys(const std::string &key);
+    RangeResult hvals(const std::string &key);
+    long long hlen(const std::string &key);
+    int hexists(const std::string &key, const std::string &field);
+
+    // ============== Persistence ==============
+    bool saveRDB();
+    bool loadRDB();
+    bool loadAOF();
+    void startNewAOF();
+};
+
+#endif
